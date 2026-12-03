@@ -28,7 +28,7 @@ Claude Code はこのファイルを最初に読み、「開発フェーズ」�
 
 - **フレームワーク**：Next.js（App Router）+ TypeScript
 - **UI**：Tailwind CSS、グラフは Recharts
-- **ホスティング**：Vercel（Hobbyプラン `PUCHIGRAPHICS`）。リポジトリは GitHub Organization `puchigra-pomodoro-app`
+- **ホスティング**：Vercel（Hobbyプラン `PUCHIGRAPHICS`）。リポジトリは GitHub `hiroyuki-puchigra/sales-data`（非公開）
 - **認証**：Auth.js（Googleログイン）。`ALLOWED_EMAILS` に登録したメールアドレスだけ通す
 - **Google連携**：サービスアカウントを使う（Driveは読み取り、Sheetsは読み書き）。対象フォルダとスプレッドシートをサービスアカウントに共有しておく
 - **freee連携**：freee請求書API（OAuth2）。リフレッシュトークンを保存して自動更新する
