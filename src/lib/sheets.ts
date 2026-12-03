@@ -1,0 +1,208 @@
+import { sheetsClient, sheetId } from "./google";
+
+export type Cell = string | number | boolean;
+export type Row = Record<string, Cell>;
+
+/** 売上・経費で共通の列（仕様書の列＋取り込み管理用の列） */
+const COMMON_COLUMNS = [
+  "id",
+  "entity",
+  "source",
+  "invoice_no",
+  "issue_date",
+  "month",
+  "client_raw",
+  "client_id",
+  "project",
+  "amount_ex_tax",
+  "tax",
+  "amount_in_tax",
+  "is_internal",
+  "needs_review",
+  "file_url",
+  // ここから下は取り込み管理用
+  "review_reason",
+  "confidence",
+  "file_name",
+  "modified_time",
+  "imported_at",
+] as const;
+
+export const SHEETS = {
+  sales: { title: "売上", columns: [...COMMON_COLUMNS] },
+  expense: {
+    title: "経費",
+    columns: [...COMMON_COLUMNS, "vendor", "category", "allocation"],
+  },
+  clients: {
+    title: "クライアントマスタ",
+    columns: ["client_id", "表示名", "名寄せキー", "表示色", "備考"],
+  },
+  vendorRules: {
+    title: "取引先ルール",
+    columns: ["vendor", "既定のcategory", "既定のclient_id", "最終更新日"],
+  },
+  log: {
+    title: "取込ログ",
+    columns: ["実行日時", "種別", "ファイル", "結果", "エラー内容"],
+  },
+} as const;
+
+export type SheetKey = keyof typeof SHEETS;
+
+const colLetter = (n: number) => {
+  let s = "";
+  for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+
+/** 足りないシートを作り、1行目に見出しを書く */
+export async function ensureSheets(): Promise<void> {
+  const api = sheetsClient();
+  const spreadsheetId = sheetId();
+  const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties.title" });
+  const existing = new Set(meta.data.sheets?.map((s) => s.properties?.title));
+
+  const missing = Object.values(SHEETS).filter((s) => !existing.has(s.title));
+  if (missing.length > 0) {
+    await api.spreadsheets.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        requests: missing.map((s) => ({
+          addSheet: { properties: { title: s.title, gridProperties: { frozenRowCount: 1 } } },
+        })),
+      },
+    });
+  }
+
+  // 見出しは毎回そろえる（列を足したときに既存シートにも反映される）
+  await api.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "RAW",
+      data: Object.values(SHEETS).map((s) => ({
+        range: `'${s.title}'!A1:${colLetter(s.columns.length - 1)}1`,
+        values: [[...s.columns]],
+      })),
+    },
+  });
+}
+
+export type Table = {
+  key: SheetKey;
+  rows: Row[];
+  /** 行データの id 列 → シート上の行番号（1始まり） */
+  rowNumberById: Map<string, number>;
+};
+
+export async function readTable(key: SheetKey): Promise<Table> {
+  const { title, columns } = SHEETS[key];
+  const res = await sheetsClient().spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `'${title}'!A2:${colLetter(columns.length - 1)}`,
+    valueRenderOption: "UNFORMATTED_VALUE",
+  });
+  const rows: Row[] = [];
+  const rowNumberById = new Map<string, number>();
+  (res.data.values ?? []).forEach((values, i) => {
+    const row: Row = {};
+    columns.forEach((c, j) => (row[c] = (values[j] as Cell) ?? ""));
+    rows.push(row);
+    const id = String(row[columns[0]] ?? "");
+    if (id) rowNumberById.set(id, i + 2);
+  });
+  return { key, rows, rowNumberById };
+}
+
+const toValues = (key: SheetKey, row: Row): Cell[] =>
+  SHEETS[key].columns.map((c) => row[c] ?? "");
+
+/**
+ * 先頭列（id）をキーに上書きまたは追加する。
+ * 既存行のうち updatePreserve に挙げた列は、シート上の値を残す（人が手で直した値を消さないため）。
+ */
+export async function upsertRows(
+  table: Table,
+  rows: Row[],
+  updatePreserve: string[] = [],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const { title, columns } = SHEETS[table.key];
+  const api = sheetsClient();
+  const spreadsheetId = sheetId();
+  const lastCol = colLetter(columns.length - 1);
+
+  const updates: { range: string; values: Cell[][] }[] = [];
+  const appends: Cell[][] = [];
+  for (const row of rows) {
+    const id = String(row[columns[0]]);
+    const rowNumber = table.rowNumberById.get(id);
+    if (rowNumber) {
+      const current = table.rows[rowNumber - 2];
+      const merged = { ...row };
+      for (const c of updatePreserve) if (current[c] !== "" && current[c] != null) merged[c] = current[c];
+      updates.push({ range: `'${title}'!A${rowNumber}:${lastCol}${rowNumber}`, values: [toValues(table.key, merged)] });
+      table.rows[rowNumber - 2] = merged;
+    } else {
+      appends.push(toValues(table.key, row));
+      table.rows.push(row);
+      table.rowNumberById.set(id, table.rows.length + 1);
+    }
+  }
+
+  if (updates.length > 0) {
+    await api.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: { valueInputOption: "RAW", data: updates },
+    });
+  }
+  if (appends.length > 0) {
+    await api.spreadsheets.values.append({
+      spreadsheetId,
+      range: `'${title}'!A1`,
+      valueInputOption: "RAW",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: { values: appends },
+    });
+  }
+}
+
+export async function appendRows(key: SheetKey, rows: Row[]): Promise<void> {
+  if (rows.length === 0) return;
+  await sheetsClient().spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `'${SHEETS[key].title}'!A1`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: { values: rows.map((r) => toValues(key, r)) },
+  });
+}
+
+/** id（先頭列）で指定した行をシートから削除し、table を読み直した状態に更新する */
+export async function deleteRowsById(table: Table, ids: string[]): Promise<void> {
+  const rowNumbers = ids
+    .map((id) => table.rowNumberById.get(id))
+    .filter((n): n is number => n !== undefined)
+    .sort((a, b) => b - a); // 下の行から消して、上の行の番号がずれないようにする
+  if (rowNumbers.length === 0) return;
+
+  const api = sheetsClient();
+  const spreadsheetId = sheetId();
+  const { title } = SHEETS[table.key];
+  const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties(sheetId,title)" });
+  const gid = meta.data.sheets?.find((s) => s.properties?.title === title)?.properties?.sheetId;
+  if (gid == null) throw new Error(`シート「${title}」が見つかりません`);
+
+  await api.spreadsheets.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      requests: rowNumbers.map((n) => ({
+        deleteDimension: { range: { sheetId: gid, dimension: "ROWS", startIndex: n - 1, endIndex: n } },
+      })),
+    },
+  });
+
+  const fresh = await readTable(table.key);
+  table.rows = fresh.rows;
+  table.rowNumberById = fresh.rowNumberById;
+}
