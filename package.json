@@ -10,7 +10,8 @@
     "ingest": "tsx --env-file=.env.local scripts/ingest.ts",
     "typecheck": "tsc --noEmit",
     "show": "tsx --env-file=.env.local scripts/show.ts",
-    "inspect": "tsx --env-file=.env.local scripts/inspect.ts"
+    "inspect": "tsx --env-file=.env.local scripts/inspect.ts",
+    "confirm": "tsx --env-file=.env.local scripts/confirm.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
