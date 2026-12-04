@@ -9,7 +9,7 @@
 - **Phase 2（freee連携）：完了**（2026-12-04）。freeeと個人の売上PDF（2025年以降）を取り込み、重複を除き、月合計を本人が突き合わせた
 - **次は Phase 3（集計とダッシュボード）**：まだ始めていない
 
-GitHub：`hiroyuki-puchigra/sales-data`（非公開）の `main`。Phase 1 まではプッシュ済み。**2026-12-04 の Phase 2 の作業はまだコミットしていない**。
+GitHub：`hiroyuki-puchigra/sales-data`（非公開）の `main`。Phase 2 までの作業をすべてプッシュ済み。
 このMacでは `gh auth login` でログイン済み。`git push` だけでプッシュできる。
 
 ## Phase 1 でできたこと
