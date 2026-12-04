@@ -7,9 +7,9 @@
  */
 import { parseArgs } from "node:util";
 import { SOURCE_KINDS, type SourceKind } from "../src/lib/extract";
-import { listFilesRecursive } from "../src/lib/drive";
+import { listFilesRecursive, yearFromPath } from "../src/lib/drive";
 import { readTable } from "../src/lib/sheets";
-import { DEFAULT_TARGETS, runIngest, TARGETS, type TargetKey } from "../src/lib/ingest";
+import { DEFAULT_TARGETS, inYearRange, isTargetKey, runIngest, TARGET_KEYS, TARGETS } from "../src/lib/ingest";
 
 const { values } = parseArgs({
   options: {
@@ -23,8 +23,8 @@ const { values } = parseArgs({
 
 const targets = values.targets
   ? values.targets.split(",").map((t) => {
-      if (!(t in TARGETS)) throw new Error(`不明なターゲット: ${t}（${Object.keys(TARGETS).join(", ")}）`);
-      return t as TargetKey;
+      if (!isTargetKey(t)) throw new Error(`不明なターゲット: ${t}（${TARGET_KEYS.join(", ")}）`);
+      return t;
     })
   : DEFAULT_TARGETS;
 
@@ -37,12 +37,16 @@ const only = values.only?.split(",").map((k) => {
 
 async function list() {
   for (const t of targets) {
+    if (t === "freee_sales") continue; // Driveではない
     const folderId = process.env[TARGETS[t].env];
     if (!folderId) throw new Error(`${TARGETS[t].env} が設定されていません`);
     const files = await listFilesRecursive(folderId);
     const byType = new Map<string, string[]>();
     for (const f of files) byType.set(f.mimeType, [...(byType.get(f.mimeType) ?? []), f.name]);
-    console.log(`\n[${t}] ${files.length}件`);
+    console.log(`\n[${t}] ${files.length}件（読み取りの対象 ${files.filter((f) => inYearRange(t, f)).length}件）`);
+    const byYear = new Map<string, number>();
+    for (const f of files) byYear.set(String(yearFromPath(f.path) ?? "年なし"), (byYear.get(String(yearFromPath(f.path) ?? "年なし")) ?? 0) + 1);
+    console.log(`  フォルダの年：${[...byYear].sort().map(([y, n]) => `${y} ${n}件`).join(" / ")}`);
     for (const [type, names] of byType) {
       console.log(`  ${type}: ${names.length}件（例：${names.slice(0, 3).join(" / ")}）`);
     }

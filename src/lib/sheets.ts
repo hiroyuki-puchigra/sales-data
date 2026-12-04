@@ -29,7 +29,12 @@ const COMMON_COLUMNS = [
 ] as const;
 
 export const SHEETS = {
-  sales: { title: "売上", columns: [...COMMON_COLUMNS] },
+  /**
+   * duplicate_of：個人の売上PDFが freee の請求書と同じものなら、その freee 側の id（例：freee:123）。
+   * exclude_reason：集計から外す理由（例：請求日が対象の年より前）。
+   * どちらかに値が入っている行は集計から除く。行自体は残しておき、次回同じPDFを読み直さないようにする。
+   */
+  sales: { title: "売上", columns: [...COMMON_COLUMNS, "duplicate_of", "exclude_reason"] },
   expense: {
     title: "経費",
     columns: [...COMMON_COLUMNS, "vendor", "category", "allocation"],
@@ -45,6 +50,11 @@ export const SHEETS = {
   log: {
     title: "取込ログ",
     columns: ["実行日時", "種別", "ファイル", "結果", "エラー内容"],
+  },
+  /** アプリの設定値（freeeのトークンなど）。key を先頭列にして upsertRows で更新する */
+  settings: {
+    title: "設定",
+    columns: ["key", "value", "更新日時"],
   },
 } as const;
 

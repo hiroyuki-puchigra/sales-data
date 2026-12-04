@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "show": "tsx --env-file=.env.local scripts/show.ts",
     "inspect": "tsx --env-file=.env.local scripts/inspect.ts",
-    "confirm": "tsx --env-file=.env.local scripts/confirm.ts"
+    "confirm": "tsx --env-file=.env.local scripts/confirm.ts",
+    "freee:check": "tsx --env-file=.env.local scripts/freee-check.ts",
+    "monthly": "tsx --env-file=.env.local scripts/monthly.ts",
+    "freee:invoices":"tsx --env-file=.env.local scripts/freee-invoices.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

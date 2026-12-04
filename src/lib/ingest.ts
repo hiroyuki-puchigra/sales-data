@@ -1,22 +1,50 @@
 import { ClientResolver, isInternal } from "./clients";
-import { downloadFile, listFilesRecursive, monthFromPath, type DriveFile } from "./drive";
+import { downloadFile, listFilesRecursive, monthFromPath, yearFromPath, type DriveFile } from "./drive";
 import { extractInvoice, sourceKind, type Invoice, type SourceKind } from "./extract";
+import {
+  fetchFreeeInvoices, indexInvoices, ingestFreee, normalizeInvoiceNo, type FreeeInvoiceIndex,
+} from "./freee-ingest";
 import { appendRows, deleteRowsById, ensureSheets, readTable, upsertRows, type Row, type Table } from "./sheets";
 
 export const TARGETS = {
   hojin_sales: { env: "DRIVE_HOJIN_SALES", entity: "法人", entityName: "プチグラ株式会社", docType: "sales" },
   hojin_expense: { env: "DRIVE_HOJIN_EXPENSE", entity: "法人", entityName: "プチグラ株式会社", docType: "expense" },
-  kojin_sales: { env: "DRIVE_KOJIN_SALES", entity: "個人", entityName: "プチグラフィックス", docType: "sales" },
+  // 個人の売上PDFは2025年以降のフォルダだけ読み、請求日が2025年より前の行は集計から外す（本人の判断 2026-12-04）。
+  // 年がないフォルダのファイルは読む。
+  kojin_sales: {
+    env: "DRIVE_KOJIN_SALES", entity: "個人", entityName: "プチグラフィックス", docType: "sales", sinceYear: 2025,
+  },
   kojin_expense: { env: "DRIVE_KOJIN_EXPENSE", entity: "個人", entityName: "プチグラフィックス", docType: "expense" },
 } as const;
 
-export type TargetKey = keyof typeof TARGETS;
+type DriveTargetKey = keyof typeof TARGETS;
+/** freee_sales：freee請求書APIから個人の売上を取り込む（Driveではない） */
+export type TargetKey = DriveTargetKey | "freee_sales";
+
+/** このターゲットで読み取りの対象にするファイルか（フォルダの年で絞る） */
+export function inYearRange(key: DriveTargetKey, file: DriveFile): boolean {
+  const target = TARGETS[key];
+  if (!("sinceYear" in target)) return true;
+  const year = yearFromPath(file.path);
+  return year === null || year >= target.sinceYear;
+}
+
+/** 請求日が対象の年より前なら、集計から外す理由を返す */
+function excludeReason(key: DriveTargetKey, issueDate: unknown): string {
+  const target = TARGETS[key];
+  if (!("sinceYear" in target)) return "";
+  const year = Number(String(issueDate ?? "").slice(0, 4));
+  return year && year < target.sinceYear ? `請求日が${target.sinceYear}年より前` : "";
+}
+
+export const TARGET_KEYS: TargetKey[] = ["freee_sales", ...(Object.keys(TARGETS) as DriveTargetKey[])];
+export const isTargetKey = (k: string): k is TargetKey => (TARGET_KEYS as string[]).includes(k);
 
 /**
- * 個人の売上PDFは、Phase 2でfreee APIの請求書と突き合わせるまで既定では取り込まない
- * （同じ請求書を二重に数えないため）。
+ * freee_sales は kojin_sales より先に実行する（個人の売上PDFを freee と突き合わせるため）。
+ * 実行順は TARGET_KEYS の順にそろえる。
  */
-export const DEFAULT_TARGETS: TargetKey[] = ["hojin_sales", "hojin_expense", "kojin_expense"];
+export const DEFAULT_TARGETS: TargetKey[] = [...TARGET_KEYS];
 
 export type IngestOptions = {
   targets?: TargetKey[];
@@ -62,8 +90,10 @@ function reviewReasons(inv: Invoice, fallbackMonth: string | null): string[] {
 function toRow(
   file: DriveFile,
   inv: Invoice,
-  target: (typeof TARGETS)[TargetKey],
+  target: (typeof TARGETS)[DriveTargetKey],
   clientId: string,
+  duplicateOf: string,
+  excluded: string,
 ): Row {
   const fallbackMonth = monthFromPath(file.path);
   const reasons = reviewReasons(inv, fallbackMonth);
@@ -92,6 +122,10 @@ function toRow(
     modified_time: file.modifiedTime,
     imported_at: now(),
   };
+  if (target.docType === "sales") {
+    row.duplicate_of = duplicateOf;
+    row.exclude_reason = excluded;
+  }
   if (target.docType === "expense") {
     row.vendor = inv.issuer;
     row.category = "未分類";
@@ -116,10 +150,11 @@ async function runPool<T>(items: T[], size: number, fn: (item: T) => Promise<voi
 }
 
 async function ingestTarget(
-  key: TargetKey,
+  key: DriveTargetKey,
   tables: { sales: Table; expense: Table },
   clients: ClientResolver,
   opts: IngestOptions,
+  freeeIndex?: FreeeInvoiceIndex,
 ): Promise<IngestSummary> {
   const target = TARGETS[key];
   const kindLabel = `${target.entity}/${target.docType === "sales" ? "売上" : "経費"}`;
@@ -157,10 +192,32 @@ async function ingestTarget(
     }
   }
 
+  // 個人の売上PDFで、freeeと同じ請求書番号のもの → duplicate_of に freee 側の id を入れる（集計から除くため）
+  const duplicateOf = (invoiceNo: unknown): string => {
+    if (key !== "kojin_sales" || !freeeIndex || !invoiceNo) return "";
+    return freeeIndex.get(normalizeInvoiceNo(String(invoiceNo)))?.id ?? "";
+  };
+  if (target.docType === "sales") {
+    // 読み取り済みの行も、freee 側の状況や対象の年に合わせて付け直す
+    const changed = table.rows
+      .filter((r) => r.entity === target.entity && String(r.id).startsWith("drive:"))
+      .filter(
+        (r) =>
+          String(r.duplicate_of ?? "") !== duplicateOf(r.invoice_no) ||
+          String(r.exclude_reason ?? "") !== excludeReason(key, r.issue_date),
+      )
+      .map((r) => ({ ...r, duplicate_of: duplicateOf(r.invoice_no), exclude_reason: excludeReason(key, r.issue_date) }));
+    await upsertRows(table, changed);
+  }
+
   const todo = files.filter((f) => {
     if (!sourceKind(f)) {
       summary.skipped++;
       logs.push({ 実行日時: now(), 種別: kindLabel, ファイル: f.name, 結果: "スキップ", エラー内容: `未対応の形式 ${f.mimeType}` });
+      return false;
+    }
+    if (!inYearRange(key, f)) {
+      summary.skipped++;
       return false;
     }
     if (opts.only && !opts.only.includes(sourceKind(f)!)) return false;
@@ -192,7 +249,9 @@ async function ingestTarget(
       const body = await downloadFile(file);
       const inv = await extractInvoice(file, body, { entityName: target.entityName, docType: target.docType });
       const clientId = target.docType === "sales" ? clients.resolve(inv.recipient) : "";
-      const row = toRow(file, inv, target, clientId);
+      const dup = duplicateOf(inv.invoice_no);
+      const excluded = excludeReason(key, inv.issue_date);
+      const row = toRow(file, inv, target, clientId, dup, excluded);
       pending.push(row);
       summary.imported++;
       if (row.needs_review) summary.needsReview++;
@@ -200,8 +259,12 @@ async function ingestTarget(
         実行日時: now(),
         種別: kindLabel,
         ファイル: file.name,
-        結果: row.needs_review ? "要確認" : "成功",
-        エラー内容: String(row.review_reason),
+        結果: dup ? "重複" : excluded ? "対象外" : row.needs_review ? "要確認" : "成功",
+        エラー内容: dup
+          ? `freeeの${inv.invoice_no}（${dup}）と同じ請求書のため集計から除外`
+          : excluded
+            ? `${excluded}のため集計から除外`
+            : String(row.review_reason),
       });
       if (pending.length >= FLUSH_EVERY) await flush();
     } catch (e) {
@@ -234,10 +297,24 @@ export async function runIngest(opts: IngestOptions = {}): Promise<IngestSummary
   ]);
   const clients = new ClientResolver(clientTable);
 
+  const requested = new Set(opts.targets ?? DEFAULT_TARGETS);
   const results: IngestSummary[] = [];
-  for (const key of opts.targets ?? DEFAULT_TARGETS) {
+  let freeeIndex: FreeeInvoiceIndex | undefined;
+  for (const key of TARGET_KEYS.filter((k) => requested.has(k))) {
     try {
-      results.push(await ingestTarget(key, { sales, expense }, clients, opts));
+      if (key === "freee_sales") {
+        const r = await ingestFreee(sales, clients);
+        freeeIndex = r.index;
+        await appendRows("log", r.logs);
+        results.push({
+          target: key, found: r.found, skipped: r.unchanged + r.canceled, imported: r.imported,
+          needsReview: r.needsReview, removed: r.removed, errors: 0, errorDetails: [],
+        });
+        continue;
+      }
+      // 個人の売上PDFだけを取り込むときも、freee と突き合わせる
+      if (key === "kojin_sales" && !freeeIndex) freeeIndex = indexInvoices(await fetchFreeeInvoices());
+      results.push(await ingestTarget(key, { sales, expense }, clients, opts, freeeIndex));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await appendRows("log", [{ 実行日時: now(), 種別: key, ファイル: "", 結果: "エラー", エラー内容: message }]);

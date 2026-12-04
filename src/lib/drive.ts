@@ -74,6 +74,12 @@ export async function downloadFile(file: DriveFile): Promise<Buffer> {
 }
 
 /** フォルダ名から年月を推定する（読み取り失敗時の参考用） */
+/** フォルダ名から年を取り出す（{年}/{月}/ の構成を前提とする） */
+export function yearFromPath(path: string[]): number | null {
+  const year = path.find((p) => /^\d{4}/.test(p))?.match(/^(\d{4})/)?.[1];
+  return year ? Number(year) : null;
+}
+
 export function monthFromPath(path: string[]): string | null {
   const year = path.find((p) => /^\d{4}/.test(p))?.match(/^(\d{4})/)?.[1];
   if (!year) return null;

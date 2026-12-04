@@ -1,4 +1,4 @@
-import { DEFAULT_TARGETS, runIngest, TARGETS, type TargetKey } from "@/lib/ingest";
+import { DEFAULT_TARGETS, isTargetKey, runIngest } from "@/lib/ingest";
 
 export const maxDuration = 300;
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   }
 
   const params = new URL(request.url).searchParams;
-  const targets = params.get("targets")?.split(",").filter((t): t is TargetKey => t in TARGETS);
+  const targets = params.get("targets")?.split(",").filter(isTargetKey);
   const limit = Number(params.get("limit")) || undefined;
 
   const results = await runIngest({
