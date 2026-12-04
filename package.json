@@ -14,7 +14,7 @@
     "confirm": "tsx --env-file=.env.local scripts/confirm.ts",
     "freee:check": "tsx --env-file=.env.local scripts/freee-check.ts",
     "monthly": "tsx --env-file=.env.local scripts/monthly.ts",
-    "freee:invoices":"tsx --env-file=.env.local scripts/freee-invoices.ts"
+    "freee:invoices": "tsx --env-file=.env.local scripts/freee-invoices.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
@@ -26,6 +26,7 @@
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "recharts": "^3.11.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
