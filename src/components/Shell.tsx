@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { hrefWith, type ViewContext } from "@/lib/view";
@@ -29,16 +30,23 @@ export function Shell({
   return (
     <>
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
-          <Link href={hrefWith("/", view.params)} className="text-sm font-bold text-slate-900">
+        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
+          <Link href={hrefWith("/", view.params)} className="flex shrink-0 items-end gap-3 text-sm font-bold leading-none text-slate-900">
+            <Image src="/logo.svg" alt="プチグラフィックス" width={169} height={28} priority className="h-7 w-auto" />
             売上・粗利
           </Link>
-          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <nav className="flex flex-wrap gap-1.5 text-sm">
             {NAV.map((n) => (
               <Link
                 key={n.path}
                 href={hrefWith(n.path, view.params, { sort: undefined, metric: undefined, show: undefined })}
-                className={active === n.path ? "font-semibold text-slate-900" : "text-slate-500 hover:text-slate-900"}
+                aria-current={active === n.path ? "page" : undefined}
+                className={
+                  "whitespace-nowrap rounded-md border px-2.5 py-1.5 transition-colors " +
+                  (active === n.path
+                    ? "border-slate-900 bg-slate-900 font-semibold text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900")
+                }
               >
                 {n.label}
               </Link>

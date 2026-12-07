@@ -16,8 +16,8 @@ export async function UserMenu() {
         await signOut({ redirectTo: "/login" });
       }}
     >
-      <span className="hidden sm:inline">{email}</span>
-      <button className="rounded border border-slate-300 px-2 py-1 text-slate-600 hover:bg-slate-50">ログアウト</button>
+      <span className="hidden lg:inline">{email}</span>
+      <button className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-slate-600 hover:bg-slate-50">ログアウト</button>
     </form>
   );
 }
