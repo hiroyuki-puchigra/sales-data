@@ -3,7 +3,8 @@ import { DEFAULT_TARGETS, isTargetKey, runIngest } from "@/lib/ingest";
 export const maxDuration = 300;
 
 /**
- * 取り込みを実行する。Vercel Cron（GET）から呼ぶ。
+ * 取り込みを実行する。Vercel Cron（GET）から毎日 18:00 UTC＝日本時間 3:00 に呼ぶ（vercel.json）。
+ * Vercel は CRON_SECRET を設定しておくと、それを Authorization ヘッダーに付けて呼ぶ。
  * Authorization: Bearer ${CRON_SECRET} が必要。
  * 例：/api/sync?targets=hojin_sales&limit=3
  */

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { requireUser } from "@/auth";
 import { exchangeCode, freeeCompanyId, freeeGet } from "@/lib/freee";
 
 const page = (status: number, title: string, body: string) =>
@@ -13,8 +14,10 @@ const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)}
 
 /** freeeの許可画面から戻ってくる先。トークンを「設定」シートに保存する */
 export async function GET(request: NextRequest) {
-  if (process.env.NODE_ENV === "production") {
-    return page(403, "使えません", "ログイン機能ができるまで、本番では使えません。");
+  try {
+    await requireUser();
+  } catch {
+    return page(401, "ログインしてください", "ダッシュボードにログインしてから、/api/freee/auth を開き直してください。");
   }
 
   const params = request.nextUrl.searchParams;

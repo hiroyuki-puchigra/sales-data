@@ -3,25 +3,20 @@
 /**
  * 画面から呼ぶ書き込み（Server Actions）。書き込んだら updateTag("sheets") でキャッシュを捨て、すぐ画面に反映する。
  *
- * 注意：Server Action は画面を通さずに POST で直接呼べる。ログイン（Auth.js）は Phase 5 で入れるので、
- * それまでは本番（NODE_ENV=production）では書き込みを止めておく。Phase 5 で canWrite() をログインの確認に置き換える。
+ * 注意：Server Action は画面を通さずに POST で直接呼べる。proxy.ts だけに頼らず、どの Action も最初に
+ * requireUser() でログインを確かめる（許可されたメールアドレスでなければ書き込まない）。
  */
 import { updateTag } from "next/cache";
+import { requireUser } from "@/auth";
 import { DEFAULT_TARGETS, runIngest, type IngestSummary } from "@/lib/ingest";
 import { assignExpenses, mergeClient, mergeVendor, unmergeVendor, updateClient } from "@/lib/mutations";
 import { isCategory, type Allocation } from "@/lib/vendors";
 
 export type ActionResult = { ok: boolean; message: string };
 
-function canWrite(): void {
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("ログインの仕組み（Phase 5）ができるまで、本番では書き込めません");
-  }
-}
-
 async function run(fn: () => Promise<string>): Promise<ActionResult> {
   try {
-    canWrite();
+    await requireUser();
     const message = await fn();
     updateTag("sheets");
     return { ok: true, message };

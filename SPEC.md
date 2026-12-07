@@ -175,7 +175,7 @@ Claudeには次のJSONで出力させる（スキーマを厳密に指定する�
 AUTH_SECRET=
 AUTH_GOOGLE_ID=
 AUTH_GOOGLE_SECRET=
-ALLOWED_EMAILS=puchigra.kato@gmail.com,...
+ALLOWED_EMAILS=puchigra.kato@gmail.com,i.173.pqt@gmail.com   # ログインを許可する Google アカウントのアドレス（カンマ区切り）
 GOOGLE_SERVICE_ACCOUNT_JSON=
 SHEET_ID=
 DRIVE_KOJIN_SALES= / DRIVE_KOJIN_EXPENSE= / DRIVE_HOJIN_SALES= / DRIVE_HOJIN_EXPENSE=
@@ -211,4 +211,4 @@ CRON_SECRET=
 - [x] 過去何年分まで取り込むか → 個人の売上PDFは **2025年以降のフォルダだけ** 読む（2026-12-04 決定。2024年のフォルダに27件あるが読まない）
 - [ ] freee導入前の個人の売上請求書（マネーフォワード発行のPDF）の保存場所
 - [ ] 発注元経由の案件（例：DGコミュニケーションズ経由の物件サイト）を、発注元でまとめるか物件ごとに分けるか → 初期はクライアント＝宛名、案件＝物件名の2階層にする
-- [ ] ログインを許可するメンバーのメールアドレス
+- [x] ログインを許可するメンバーのメールアドレス → puchigra.kato@gmail.com と i.173.pqt@gmail.com（Google アカウント。2026-12-07 決定。puchigraphics.com のアドレスは Google アカウントではないので使わない）

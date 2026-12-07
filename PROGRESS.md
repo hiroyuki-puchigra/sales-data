@@ -9,6 +9,7 @@
 - **Phase 2（freee連携）：完了**（2026-12-04）。freeeと個人の売上PDF（2025年以降）を取り込み、重複を除き、月合計を本人が突き合わせた
 - **Phase 3（集計とダッシュボード）：完了**（2026-12-04）。本人が画面を確認して問題なし
 - **実費を売上から外す対応：完了**（2026-12-07）。売上の全行に明細を入れ、実費44件・税抜¥1,645,352を売上から外した（下の「実費の対応」）
+- **Phase 5（ログイン・自動同期・公開）：コードはできた**（2026-12-07）。本人が Google のログイン用キーと環境変数を入れ、Vercel に公開するのが残り（`docs/phase5-setup.md`）
 - **Phase 4（経費の振り分けUI・データ管理）：完了**（2026-12-07）。本人がクライアントの確認・取引先の名寄せ・経費91件の振り分けを済ませた（下の「Phase 4」）
 
 GitHub：`hiroyuki-puchigra/sales-data`（非公開）の `main`。Phase 3（集計とダッシュボード）と、その後の画面の修正（税抜・税込の切り替え、年別比較ページなど）までプッシュ済み。
@@ -197,16 +198,27 @@ npm run typecheck
 5. ~~実データで、月ごとの合計を手元の請求書と突き合わせる~~（済。本人が `npm run monthly -- 個人` の月合計を確認し、問題なし）
    - 2025-07 だけ端数がある（¥1,295,188）のは、ネット回線費1年分を3社に4：1：1で分けた請求（442〜444、計¥45,588）のため。読み取りの誤りではない。
 
+## Phase 5 でやったこと（2026-12-07）
+
+- ログイン：Auth.js v5（`next-auth@beta`）の Google ログイン。`src/auth.ts`。`ALLOWED_EMAILS`（puchigra.kato@gmail.com と i.173.pqt@gmail.com）にあり、Google で確認済みのアドレスだけ入れる。ログイン画面 `/login`、ヘッダー右上にメールアドレスとログアウト。
+- `src/proxy.ts`（Next 16 で middleware から改名）：ログインしていなければ `/login` へ。対象外は `/api/auth`・`/api/sync`・`/login`・静的ファイル。
+- Server Action の `canWrite()`（本番では書き込み禁止）をやめ、`requireUser()` でログインを確かめる。freee の認証（`/api/freee/*`）も、本番で止めていたのをログインの確認に置き換えた。
+- 毎日の同期：`vercel.json` の Cron で毎日 18:00 UTC（日本時間 3:00）に `/api/sync`（`CRON_SECRET` で確かめる。前からあった）。
+- 手元で puchigra.kato@gmail.com の Google ログインを確かめた（2026-12-07）。ヘッダーの `UserMenu` は、`auth()` が先に現在時刻を読むので `await io()` を先に呼ぶ（Cache Components の prerender エラー対策）。
+- 確かめたこと：ログインしていないと `/`・`/expenses` は `/login` へ、`/api/sync` は 401。`next build` が通る。
+- **手元でも `AUTH_SECRET` などを `.env.local` に入れるまで、画面を開けない**（Auth.js が MissingSecret になる）。手順は `docs/phase5-setup.md`。
+- `.env.example` は編集できない設定なので、`FISCAL_YEAR_START_MONTH=`（もう使わない）が残っている。Auth 関係の項目も足していない（SPEC 9章を見る）。
+
 ## 次にやること
 
-再開時（2026-12-07 時点）：Phase 4 まで完了（振り分け済み、原価・粗利率も確認済み）。次は Phase 5（ログイン・Cron・本番デプロイ）。
+再開時（2026-12-07 時点）：Phase 5 のコードはでき、手元でログインも確かめた。次は Vercel に公開する（`docs/phase5-setup.md` の 3）。
 
 Phase 5（SPEC 第10章）
-1. 認証（Auth.js、Googleログイン、`ALLOWED_EMAILS`）。Server Action の `canWrite()` をログインの確認に置き換える。
+1. 認証（Auth.js、Googleログイン、`ALLOWED_EMAILS`）。許可するのは puchigra.kato@gmail.com と i.173.pqt@gmail.com（Google アカウント。2026-12-07 決定）。Server Action の `canWrite()` をログインの確認に置き換える。
 2. Vercel Cron（`/api/sync`）と本番デプロイ。Hobbyプランの制約（下の「後回しにしていること」）を確認する。
 
 ## 後回しにしていること
 
 - 「同じ請求書番号が複数ある」ときに要確認にするルール（未実装）
 - Vercel Hobbyプランの制約：商用利用の規約、Cronは1日1回、関数の実行時間の上限（`maxDuration = 300` が通るか）→ Phase 5で確認
-- SPEC「11. 未確定事項」（ログインを許可するメールアドレスなど）
+- SPEC「11. 未確定事項」の残り（マネーフォワード発行のPDFの保存場所など）

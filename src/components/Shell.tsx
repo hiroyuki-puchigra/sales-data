@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { hrefWith, type ViewContext } from "@/lib/view";
 import { Toolbar } from "./Toolbar";
+import { UserMenu } from "./UserMenu";
 
 const NAV = [
   { path: "/", label: "ダッシュボード" },
@@ -42,6 +44,9 @@ export function Shell({
               </Link>
             ))}
           </nav>
+          <Suspense fallback={null}>
+            <UserMenu />
+          </Suspense>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6">

@@ -1,13 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/auth";
 import { authorizeUrl } from "@/lib/freee";
 
 /**
  * freeeの許可画面へ移動する（初回認証・再認証用）。ブラウザで開く。
- * Phase 5でログイン（Auth.js）を入れるまでは、手元（npm run dev）でだけ使えるようにしておく。
+ * ログインしている人だけが使える（proxy.ts に加えて、ここでも確かめる）。
  */
 export async function GET(request: NextRequest) {
-  if (process.env.NODE_ENV === "production") {
-    return Response.json({ error: "ログイン機能ができるまで、本番では使えません" }, { status: 403 });
+  try {
+    await requireUser();
+  } catch {
+    return Response.json({ error: "ログインしてください" }, { status: 401 });
   }
 
   const state = crypto.randomUUID();
