@@ -36,7 +36,7 @@ export async function loadView(searchParams: Promise<SearchParams>): Promise<Vie
 /** 事業・期間を引き継いだリンクを作る。overrides で値を差し替える（undefined なら外す） */
 export function hrefWith(path: string, params: SearchParams, overrides: Record<string, string | undefined> = {}): string {
   const q = new URLSearchParams();
-  for (const key of ["entity", "period", "tax", "sort", "metric"]) {
+  for (const key of ["entity", "period", "tax", "sort", "metric", "show"]) {
     const v = key in overrides ? overrides[key] : first(params[key]);
     if (v) q.set(key, v);
   }

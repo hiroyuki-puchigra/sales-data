@@ -48,9 +48,13 @@ export const SHEETS = {
     title: "クライアントマスタ",
     columns: ["client_id", "表示名", "名寄せキー", "表示色", "備考"],
   },
+  /**
+   * 経費の振り分けの既定値（取引先ごと）。名寄せキー：同じ取引先の別の表記（カンマ区切り）。
+   * 既定のallocation：複数のクライアントに分けるときの配分（経費シートの allocation と同じJSON）。
+   */
   vendorRules: {
     title: "取引先ルール",
-    columns: ["vendor", "既定のcategory", "既定のclient_id", "最終更新日"],
+    columns: ["vendor", "既定のcategory", "既定のclient_id", "最終更新日", "名寄せキー", "既定のallocation"],
   },
   /** 売上から外す立て替え実費の見分け方。明細の内容にキーワードが含まれていれば実費とみなす */
   passThroughRules: {

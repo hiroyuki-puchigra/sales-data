@@ -6,11 +6,13 @@ const NAV = [
   { path: "/", label: "ダッシュボード" },
   { path: "/clients", label: "クライアント別" },
   { path: "/years", label: "年別比較" },
+  { path: "/expenses", label: "経費の振り分け" },
+  { path: "/admin", label: "データ管理" },
 ];
 
 /** 画面の外枠：上部のナビゲーション・事業タブ・期間 */
 export function Shell({
-  view, path, active, title, children, hidePeriod = false,
+  view, path, active, title, children, hidePeriod = false, hideToolbar = false,
 }: {
   view: ViewContext;
   path: string;
@@ -19,6 +21,8 @@ export function Shell({
   children: React.ReactNode;
   /** 期間の選択を出さない（年別比較のように、期間に関係なく全年を出す画面） */
   hidePeriod?: boolean;
+  /** 事業タブ・税抜/税込も出さない（データ管理のように、集計と関係ない画面） */
+  hideToolbar?: boolean;
 }) {
   return (
     <>
@@ -27,11 +31,11 @@ export function Shell({
           <Link href={hrefWith("/", view.params)} className="text-sm font-bold text-slate-900">
             売上・粗利
           </Link>
-          <nav className="flex gap-4 text-sm">
+          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {NAV.map((n) => (
               <Link
                 key={n.path}
-                href={hrefWith(n.path, view.params, { sort: undefined, metric: undefined })}
+                href={hrefWith(n.path, view.params, { sort: undefined, metric: undefined, show: undefined })}
                 className={active === n.path ? "font-semibold text-slate-900" : "text-slate-500 hover:text-slate-900"}
               >
                 {n.label}
@@ -43,7 +47,7 @@ export function Shell({
       <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6">
         <div className="space-y-4">
           <h1 className="text-lg font-bold text-slate-900">{title}</h1>
-          <Toolbar view={view} path={path} hidePeriod={hidePeriod} />
+          {!hideToolbar && <Toolbar view={view} path={path} hidePeriod={hidePeriod} />}
         </div>
         {children}
       </main>

@@ -4,6 +4,7 @@
  */
 import { cacheLife, cacheTag } from "next/cache";
 import { readTable, type Row } from "./sheets";
+import { parseAllocation } from "./vendors";
 
 export type Entity = "個人" | "法人";
 
@@ -60,19 +61,6 @@ const str = (v: unknown) => (v == null ? "" : String(v));
 const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[,¥]/g, "")) || 0);
 const bool = (v: unknown) => v === true || String(v).toUpperCase() === "TRUE";
 
-function parseAllocation(v: unknown): ExpenseRecord["allocation"] {
-  const s = str(v).trim();
-  if (!s) return null;
-  try {
-    const list = JSON.parse(s) as { client_id?: string; ratio?: number }[];
-    const parsed = list
-      .filter((a) => a.client_id && Number(a.ratio) > 0)
-      .map((a) => ({ clientId: String(a.client_id), ratio: Number(a.ratio) }));
-    return parsed.length > 0 ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 /** 税抜・税込の金額。税込が空なら 税抜＋消費税 で補う */
 function amounts(r: Row) {
