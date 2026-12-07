@@ -4,6 +4,7 @@ import { extractInvoice, sourceKind, type Invoice, type SourceKind } from "./ext
 import {
   fetchFreeeInvoices, indexInvoices, ingestFreee, normalizeInvoiceNo, type FreeeInvoiceIndex,
 } from "./freee-ingest";
+import { DEFAULT_PASS_THROUGH_RULES, linesToCell, parseLines, parseRules, refreshPassThrough } from "./pass-through";
 import { appendRows, deleteRowsById, ensureSheets, readTable, upsertRows, type Row, type Table } from "./sheets";
 
 export const TARGETS = {
@@ -54,6 +55,11 @@ export type IngestOptions = {
   force?: boolean;
   /** この形式のファイルだけを対象にする（精度確認用） */
   only?: SourceKind[];
+  /**
+   * 売上の行のうち明細（lines 列）がまだないものだけを読み直し、明細だけを書き足す。
+   * 金額などほかの列は変えない（確認済みの値を読み直しの揺れで変えないため）。経費は対象外。
+   */
+  linesOnly?: boolean;
   concurrency?: number;
 };
 
@@ -125,6 +131,7 @@ function toRow(
   if (target.docType === "sales") {
     row.duplicate_of = duplicateOf;
     row.exclude_reason = excluded;
+    row.lines = linesToCell(inv.lines);
   }
   if (target.docType === "expense") {
     row.vendor = inv.issuer;
@@ -221,8 +228,14 @@ async function ingestTarget(
       return false;
     }
     if (opts.only && !opts.only.includes(sourceKind(f)!)) return false;
-    if (opts.force) return true;
     const row = table.rows[(table.rowNumberById.get(`drive:${f.id}`) ?? 0) - 2];
+    if (opts.linesOnly) {
+      // 明細だけの読み直し：読み取り済みで、明細がまだない売上の行だけ
+      if (target.docType === "sales" && row && (opts.force || !parseLines(row.lines))) return true;
+      summary.skipped++;
+      return false;
+    }
+    if (opts.force) return true;
     if (row && row.modified_time === f.modifiedTime) {
       summary.skipped++;
       return false;
@@ -248,6 +261,22 @@ async function ingestTarget(
     try {
       const body = await downloadFile(file);
       const inv = await extractInvoice(file, body, { entityName: target.entityName, docType: target.docType });
+
+      if (opts.linesOnly) {
+        const current = table.rows[(table.rowNumberById.get(`drive:${file.id}`) ?? 0) - 2];
+        const sum = inv.lines.reduce((s, l) => s + (Number(l.amount_ex_tax) || 0), 0);
+        const stored = Number(current.amount_ex_tax) || 0;
+        const mismatch = Math.abs(sum - stored) > 1;
+        pending.push({ ...current, lines: linesToCell(inv.lines) });
+        summary.imported++;
+        if (mismatch) summary.needsReview++;
+        logs.push({
+          実行日時: now(), 種別: kindLabel, ファイル: file.name, 結果: mismatch ? "明細の合計が違う" : "明細を追加",
+          エラー内容: mismatch ? `明細の税抜合計¥${sum} / シートの税抜¥${stored}（シートの金額は変えていない）` : "",
+        });
+        if (pending.length >= FLUSH_EVERY) await flush();
+        return;
+      }
       const clientId = target.docType === "sales" ? clients.resolve(inv.recipient) : "";
       const dup = duplicateOf(inv.invoice_no);
       const excluded = excludeReason(key, inv.issue_date);
@@ -296,6 +325,7 @@ export async function runIngest(opts: IngestOptions = {}): Promise<IngestSummary
     readTable("clients"),
   ]);
   const clients = new ClientResolver(clientTable);
+  const rules = await passThroughRules();
 
   const requested = new Set(opts.targets ?? DEFAULT_TARGETS);
   const results: IngestSummary[] = [];
@@ -324,5 +354,23 @@ export async function runIngest(opts: IngestOptions = {}): Promise<IngestSummary
       });
     }
   }
+  // 立て替えた実費を、今のルールで全行付け直す（ルールを変えたときも反映されるように）
+  const changed = refreshPassThrough(sales.rows, rules);
+  await upsertRows(sales, changed);
+  if (changed.length > 0) {
+    await appendRows("log", [{
+      実行日時: now(), 種別: "実費", ファイル: "（集計）", 結果: "更新",
+      エラー内容: `実費（pass_through_ex_tax）を付け直した行：${changed.length}行`,
+    }]);
+  }
   return results;
+}
+
+/** 実費ルールを読む。シートが空なら初期値を書き込む */
+async function passThroughRules(): Promise<string[]> {
+  const table = await readTable("passThroughRules");
+  if (table.rows.length === 0) {
+    await upsertRows(table, DEFAULT_PASS_THROUGH_RULES);
+  }
+  return parseRules(table.rows);
 }

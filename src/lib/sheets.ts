@@ -33,8 +33,13 @@ export const SHEETS = {
    * duplicate_of：個人の売上PDFが freee の請求書と同じものなら、その freee 側の id（例：freee:123）。
    * exclude_reason：集計から外す理由（例：請求日が対象の年より前）。
    * どちらかに値が入っている行は集計から除く。行自体は残しておき、次回同じPDFを読み直さないようにする。
+   * lines：請求書の明細（JSON）。pass_through_ex_tax：明細のうち立て替えた実費の税抜合計（集計で売上から引く）。
+   * pass_through_note：実費とみなした明細。どちらも「実費ルール」シートから付け直す（pass-through.ts）。
    */
-  sales: { title: "売上", columns: [...COMMON_COLUMNS, "duplicate_of", "exclude_reason"] },
+  sales: {
+    title: "売上",
+    columns: [...COMMON_COLUMNS, "duplicate_of", "exclude_reason", "pass_through_ex_tax", "pass_through_note", "lines"],
+  },
   expense: {
     title: "経費",
     columns: [...COMMON_COLUMNS, "vendor", "category", "allocation"],
@@ -46,6 +51,11 @@ export const SHEETS = {
   vendorRules: {
     title: "取引先ルール",
     columns: ["vendor", "既定のcategory", "既定のclient_id", "最終更新日"],
+  },
+  /** 売上から外す立て替え実費の見分け方。明細の内容にキーワードが含まれていれば実費とみなす */
+  passThroughRules: {
+    title: "実費ルール",
+    columns: ["キーワード", "備考"],
   },
   log: {
     title: "取込ログ",

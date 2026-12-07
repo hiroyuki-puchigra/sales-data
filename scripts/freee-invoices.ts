@@ -2,10 +2,12 @@
  * freeeの請求書を数件だけ見る（取り込み処理を作る前の確認用）。
  *   npm run freee:invoices            … freee請求書（/iv/invoices）と freee会計（/api/1/invoices）の両方
  *   npm run freee:invoices -- --raw   … 1件目の中身をそのまま表示する
+ *   npm run freee:invoices -- --detail … 1件目の詳細（明細 lines）を表示する
  */
 import { freeeCompanyId, freeeGet } from "../src/lib/freee";
 
 const raw = process.argv.includes("--raw");
+const detail = process.argv.includes("--detail");
 
 async function main() {
   const company_id = freeeCompanyId();
@@ -22,6 +24,12 @@ async function main() {
         );
       }
       if (raw && list[0]) console.log(JSON.stringify(list[0], null, 1));
+      if (detail && list[0] && path === "/iv/invoices") {
+        const d = await freeeGet<Record<string, unknown>>(`${path}/${list[0].id}`, { company_id });
+        const inv = (d.invoice ?? d) as Record<string, unknown>;
+        console.log(`  詳細の項目：${Object.keys(inv).join(", ")}`);
+        console.log(JSON.stringify(inv.lines, null, 1));
+      }
     } catch (e) {
       console.log(`== ${path}：${e instanceof Error ? e.message : e}`);
     }

@@ -4,6 +4,7 @@
  *   npm run ingest -- --force          （読み取り済みのファイルも読み直す）
  *   npm run ingest -- --only pdf       （pdf / xlsx / image のうち指定した形式だけ）
  *   npm run ingest -- --list           （読み取らずに、ファイルの形式ごとの件数だけ表示）
+ *   npm run ingest -- --lines-only     （売上の明細がまだない行だけ読み直し、明細だけ書き足す。金額は変えない）
  */
 import { parseArgs } from "node:util";
 import { SOURCE_KINDS, type SourceKind } from "../src/lib/extract";
@@ -18,6 +19,7 @@ const { values } = parseArgs({
     force: { type: "boolean", default: false },
     only: { type: "string" },
     list: { type: "boolean", default: false },
+    "lines-only": { type: "boolean", default: false },
   },
 });
 
@@ -68,6 +70,7 @@ if (values.list) {
   limit: values.limit ? Number(values.limit) : undefined,
   force: values.force,
   only,
+  linesOnly: values["lines-only"],
 })
   .then((results) => {
     console.table(

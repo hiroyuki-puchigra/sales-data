@@ -17,10 +17,13 @@ export type SaleRecord = {
   clientRaw: string;
   clientId: string;
   project: string;
-  /** 集計に使う金額（既定は税抜。税込表示のときは withTaxBasis で税込に入れ替える） */
+  /** 集計に使う金額（既定は税抜。税込表示のときは withTaxBasis で税込に入れ替える）。立て替えた実費は除いてある */
   amount: number;
   amountExTax: number;
   amountInTax: number;
+  /** 売上から除いた立て替え実費（税抜・税込）。請求書の金額は amountExTax ＋ passThroughExTax */
+  passThroughExTax: number;
+  passThroughInTax: number;
   isInternal: boolean;
   fileUrl: string;
 };
@@ -90,6 +93,19 @@ export function withTaxBasis(ds: Dataset, basis: TaxBasis): Dataset {
   };
 }
 
+/**
+ * 売上の金額から立て替えた実費（pass_through_ex_tax）を除く。
+ * 税込の実費は、その請求書の税込÷税抜の比率で求める。
+ */
+function salesAmounts(r: Row) {
+  const a = amounts(r);
+  const ptEx = num(r.pass_through_ex_tax);
+  if (!ptEx) return { ...a, passThroughExTax: 0, passThroughInTax: 0 };
+  const ptIn = a.amountExTax ? Math.round((ptEx * a.amountInTax) / a.amountExTax) : ptEx;
+  const exTax = a.amountExTax - ptEx;
+  return { amount: exTax, amountExTax: exTax, amountInTax: a.amountInTax - ptIn, passThroughExTax: ptEx, passThroughInTax: ptIn };
+}
+
 /** 集計から除く行（freeeと重複した個人の売上PDF、対象の年より前など） */
 const isExcluded = (r: Row) => Boolean(str(r.duplicate_of) || str(r.exclude_reason));
 
@@ -117,7 +133,7 @@ export async function loadDataset(): Promise<Dataset> {
         clientRaw: str(r.client_raw),
         clientId: str(r.client_id),
         project: str(r.project),
-        ...amounts(r),
+        ...salesAmounts(r),
         isInternal: bool(r.is_internal),
         fileUrl: str(r.file_url),
       })),

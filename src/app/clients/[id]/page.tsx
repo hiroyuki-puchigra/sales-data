@@ -106,7 +106,14 @@ async function ClientDetail({
                       <td className="whitespace-nowrap px-3 py-2">{s.issueDate || s.month}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-slate-600">{s.invoiceNo || "—"}</td>
                       <td className="max-w-64 truncate px-3 py-2" title={s.project}>{s.project}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right">{yen(s.amount)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {yen(s.amount)}
+                        {s.passThroughExTax > 0 && (
+                          <span className="block text-xs text-slate-500">
+                            実費 {yen(view.tax === "in" ? s.passThroughInTax : s.passThroughExTax)} を除く
+                          </span>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2">
                         {s.fileUrl ? (
                           <a href={s.fileUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">

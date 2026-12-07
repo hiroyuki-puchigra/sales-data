@@ -6,6 +6,7 @@
  */
 import { ClientResolver, isInternal } from "./clients";
 import { freeeCompanyId, freeeGet } from "./freee";
+import { linesToCell, parseLines, type Line } from "./pass-through";
 import { deleteRowsById, upsertRows, type Row, type Table } from "./sheets";
 
 const ENTITY = "個人";
@@ -30,6 +31,27 @@ export const normalizeInvoiceNo = (s: string) => s.normalize("NFKC").replace(/\s
 
 /** 請求書番号（normalizeInvoiceNo 済み） → freee側の情報（PDFとの重複判定用） */
 export type FreeeInvoiceIndex = Map<string, { id: string; canceled: boolean }>;
+
+type FreeeLine = {
+  type: string;
+  description: string | null;
+  quantity: number | null;
+  unit_price: string | number | null;
+  amount_excluding_tax: number | null;
+};
+
+/** 請求書の明細を取る（一覧には明細が入っていないので、1件ずつ詳細を読む） */
+async function fetchLines(id: number): Promise<Line[]> {
+  const d = await freeeGet<{ invoice?: { lines?: FreeeLine[] } }>(`/iv/invoices/${id}`, { company_id: freeeCompanyId() });
+  return (d.invoice?.lines ?? [])
+    .filter((l) => l.type === "item")
+    .map((l) => ({
+      description: l.description ?? "",
+      qty: Number(l.quantity) || 0,
+      unit_price: Number(l.unit_price) || 0,
+      amount_ex_tax: Number(l.amount_excluding_tax) || 0,
+    }));
+}
 
 export async function fetchFreeeInvoices(): Promise<FreeeInvoice[]> {
   const company_id = freeeCompanyId();
@@ -86,6 +108,7 @@ function toRow(inv: FreeeInvoice, clientId: string): Row {
     imported_at: new Date().toISOString(),
     duplicate_of: "",
     exclude_reason: "",
+    lines: "",
   };
 }
 
@@ -133,7 +156,15 @@ export async function ingestFreee(sales: Table, clients: ClientResolver): Promis
   for (const inv of active) {
     const row = toRow(inv, clients.resolve(inv.partner_name || inv.partner_display_name || ""));
     const current = sales.rows[(sales.rowNumberById.get(String(row.id)) ?? 0) - 2];
+    const hasLines = Boolean(current && parseLines(current.lines));
+    if (current && hasLines && COMPARE.every((c) => String(current[c]) === String(row[c]))) {
+      result.unchanged++;
+      continue;
+    }
+    // 新しい・変わった請求書と、明細がまだない行だけ詳細を読む
+    row.lines = linesToCell(await fetchLines(inv.id));
     if (current && COMPARE.every((c) => String(current[c]) === String(row[c]))) {
+      rows.push({ ...current, lines: row.lines });
       result.unchanged++;
       continue;
     }
