@@ -3,7 +3,8 @@
  * data.ts と同じく数分だけキャッシュし、書き込んだら updateTag("sheets") で捨てる。
  */
 import { cacheLife, cacheTag } from "next/cache";
-import { readTable } from "./sheets";
+import type { Row } from "./sheets";
+import { CORE_SHEETS, loadSheets } from "./snapshot";
 import { parseAllocation, parseVendorRule, VendorIndex, vendorKey, type Allocation, type VendorRule } from "./vendors";
 
 const str = (v: unknown) => (v == null ? "" : String(v));
@@ -44,9 +45,8 @@ export type ExpenseWork = {
 export const isUnassigned = (e: Pick<ExpenseItem, "category" | "needsReview">) =>
   e.category === "未分類" || e.needsReview;
 
-async function readClients(): Promise<ClientItem[]> {
-  const t = await readTable("clients");
-  return t.rows
+function toClients(rows: Row[]): ClientItem[] {
+  return rows
     .filter((r) => str(r.client_id))
     .map((r) => ({
       id: str(r.client_id),
@@ -62,8 +62,10 @@ export async function loadExpenseWork(): Promise<ExpenseWork> {
   cacheLife("minutes");
   cacheTag("sheets");
 
-  const [expense, rulesTable, clients] = await Promise.all([readTable("expense"), readTable("vendorRules"), readClients()]);
-  const rules = rulesTable.rows.filter((r) => str(r.vendor)).map(parseVendorRule);
+  const snap = await loadSheets(CORE_SHEETS);
+  const expense = { rows: snap.expense };
+  const clients = toClients(snap.clients);
+  const rules = snap.vendorRules.filter((r) => str(r.vendor)).map(parseVendorRule);
   const index = new VendorIndex(rules);
 
   return {
@@ -116,13 +118,13 @@ export async function loadAdmin(): Promise<AdminData> {
   cacheLife("minutes");
   cacheTag("sheets");
 
-  const [log, clients, sales, expense, rulesTable] = await Promise.all([
-    readTable("log"),
-    readClients(),
-    readTable("sales"),
-    readTable("expense"),
-    readTable("vendorRules"),
-  ]);
+  // 取込ログは長いので、ほかの画面と共通のシートとは分けて読む（読み取りは合わせて2回）
+  const [snap, logSnap] = await Promise.all([loadSheets(CORE_SHEETS), loadSheets(["log"] as const)]);
+  const log = { rows: logSnap.log };
+  const sales = { rows: snap.sales };
+  const expense = { rows: snap.expense };
+  const clients = toClients(snap.clients);
+  const rulesTable = { rows: snap.vendorRules };
   const logs = log.rows
     .map((r) => ({
       at: str(r["実行日時"]),

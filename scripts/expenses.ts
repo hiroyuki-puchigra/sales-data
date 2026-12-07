@@ -4,7 +4,7 @@
  *   npm run expenses -- 個人     … 事業で絞る
  * 取引先ルールの名寄せキーで表記ゆれをまとめる。
  */
-import { readTable } from "../src/lib/sheets";
+import { readTables } from "../src/lib/sheets";
 import { parseVendorRule, VendorIndex, vendorKey } from "../src/lib/vendors";
 
 type Group = {
@@ -15,7 +15,7 @@ const entity = process.argv[2];
 const yen = (n: number) => `¥${Math.round(n).toLocaleString("ja-JP")}`;
 
 async function main() {
-  const [{ rows }, rules] = await Promise.all([readTable("expense"), readTable("vendorRules")]);
+  const { expense: { rows }, vendorRules: rules } = await readTables(["expense", "vendorRules"]);
   const index = new VendorIndex(rules.rows.map(parseVendorRule));
   const groups = new Map<string, Group>();
   for (const r of rows) {

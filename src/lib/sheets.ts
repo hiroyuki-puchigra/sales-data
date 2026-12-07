@@ -74,6 +74,27 @@ export const SHEETS = {
 
 export type SheetKey = keyof typeof SHEETS;
 
+/**
+ * Sheets API の呼び出しを、上限（429 Quota exceeded）や一時的なエラー（5xx）のときだけ待ってやり直す。
+ * 読み取りの上限は「1分あたり」なので、最長で1分ほど待てば通る。
+ */
+export async function withRetry<T>(fn: () => Promise<T>, label = "Sheets API"): Promise<T> {
+  const waits = [2, 4, 8, 16, 30]; // 秒（合計60秒）
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const err = e as { code?: number | string; status?: number; response?: { status?: number } };
+      const status = Number(err.response?.status ?? err.status ?? err.code);
+      const retryable = status === 429 || (status >= 500 && status < 600);
+      if (!retryable || attempt >= waits.length) throw e;
+      const wait = waits[attempt] * 1000 + Math.floor(Math.random() * 1000);
+      console.warn(`${label}：${status} のため ${Math.round(wait / 1000)}秒待ってやり直します（${attempt + 1}回目）`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
 const colLetter = (n: number) => {
   let s = "";
   for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
@@ -84,23 +105,23 @@ const colLetter = (n: number) => {
 export async function ensureSheets(): Promise<void> {
   const api = sheetsClient();
   const spreadsheetId = sheetId();
-  const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties.title" });
+  const meta = await withRetry(() => api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties.title" }));
   const existing = new Set(meta.data.sheets?.map((s) => s.properties?.title));
 
   const missing = Object.values(SHEETS).filter((s) => !existing.has(s.title));
   if (missing.length > 0) {
-    await api.spreadsheets.batchUpdate({
+    await withRetry(() => api.spreadsheets.batchUpdate({
       spreadsheetId,
       requestBody: {
         requests: missing.map((s) => ({
           addSheet: { properties: { title: s.title, gridProperties: { frozenRowCount: 1 } } },
         })),
       },
-    });
+    }));
   }
 
   // 見出しは毎回そろえる（列を足したときに既存シートにも反映される）
-  await api.spreadsheets.values.batchUpdate({
+  await withRetry(() => api.spreadsheets.values.batchUpdate({
     spreadsheetId,
     requestBody: {
       valueInputOption: "RAW",
@@ -109,7 +130,20 @@ export async function ensureSheets(): Promise<void> {
         values: [[...s.columns]],
       })),
     },
-  });
+  }));
+}
+
+/** 1枚のシートの見出しだけをそろえる（書き込み1回。読み取りはしない） */
+export async function ensureHeader(key: SheetKey): Promise<void> {
+  const { title, columns } = SHEETS[key];
+  await withRetry(() =>
+    sheetsClient().spreadsheets.values.update({
+      spreadsheetId: sheetId(),
+      range: `'${title}'!A1:${colLetter(columns.length - 1)}1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [[...columns]] },
+    }),
+  );
 }
 
 export type Table = {
@@ -119,16 +153,11 @@ export type Table = {
   rowNumberById: Map<string, number>;
 };
 
-export async function readTable(key: SheetKey): Promise<Table> {
-  const { title, columns } = SHEETS[key];
-  const res = await sheetsClient().spreadsheets.values.get({
-    spreadsheetId: sheetId(),
-    range: `'${title}'!A2:${colLetter(columns.length - 1)}`,
-    valueRenderOption: "UNFORMATTED_VALUE",
-  });
+function toTable(key: SheetKey, values: unknown[][]): Table {
+  const { columns } = SHEETS[key];
   const rows: Row[] = [];
   const rowNumberById = new Map<string, number>();
-  (res.data.values ?? []).forEach((values, i) => {
+  values.forEach((values, i) => {
     const row: Row = {};
     columns.forEach((c, j) => (row[c] = (values[j] as Cell) ?? ""));
     rows.push(row);
@@ -136,6 +165,31 @@ export async function readTable(key: SheetKey): Promise<Table> {
     if (id) rowNumberById.set(id, i + 2);
   });
   return { key, rows, rowNumberById };
+}
+
+/**
+ * 複数のシートを、1回のリクエスト（values.batchGet）で読む。
+ * Sheets API の読み取りの上限（1分あたりの回数）は、シートの枚数ではなくリクエストの回数で数えられる。
+ */
+export async function readTables<K extends SheetKey>(keys: K[]): Promise<Record<K, Table>> {
+  const unique = [...new Set(keys)];
+  // 開発中だけ、読み取りの回数を確かめられるようにログを出す（上限は1分あたり60回ほど）
+  if (process.env.NODE_ENV === "development") console.log(`[sheets] 読み取り：${unique.map((k) => SHEETS[k].title).join("・")}`);
+  const res = await withRetry(() =>
+    sheetsClient().spreadsheets.values.batchGet({
+      spreadsheetId: sheetId(),
+      ranges: unique.map((k) => `'${SHEETS[k].title}'!A2:${colLetter(SHEETS[k].columns.length - 1)}`),
+      valueRenderOption: "UNFORMATTED_VALUE",
+    }),
+  );
+  const ranges = res.data.valueRanges ?? [];
+  const out = {} as Record<K, Table>;
+  unique.forEach((k, i) => (out[k] = toTable(k, (ranges[i]?.values ?? []) as unknown[][])));
+  return out;
+}
+
+export async function readTable(key: SheetKey): Promise<Table> {
+  return (await readTables([key]))[key];
 }
 
 const toValues = (key: SheetKey, row: Row): Cell[] =>
@@ -175,31 +229,31 @@ export async function upsertRows(
   }
 
   if (updates.length > 0) {
-    await api.spreadsheets.values.batchUpdate({
+    await withRetry(() => api.spreadsheets.values.batchUpdate({
       spreadsheetId,
       requestBody: { valueInputOption: "RAW", data: updates },
-    });
+    }));
   }
   if (appends.length > 0) {
-    await api.spreadsheets.values.append({
+    await withRetry(() => api.spreadsheets.values.append({
       spreadsheetId,
       range: `'${title}'!A1`,
       valueInputOption: "RAW",
       insertDataOption: "INSERT_ROWS",
       requestBody: { values: appends },
-    });
+    }));
   }
 }
 
 export async function appendRows(key: SheetKey, rows: Row[]): Promise<void> {
   if (rows.length === 0) return;
-  await sheetsClient().spreadsheets.values.append({
+  await withRetry(() => sheetsClient().spreadsheets.values.append({
     spreadsheetId: sheetId(),
     range: `'${SHEETS[key].title}'!A1`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: { values: rows.map((r) => toValues(key, r)) },
-  });
+  }));
 }
 
 /** id（先頭列）で指定した行をシートから削除し、table を読み直した状態に更新する */
@@ -213,18 +267,18 @@ export async function deleteRowsById(table: Table, ids: string[]): Promise<void>
   const api = sheetsClient();
   const spreadsheetId = sheetId();
   const { title } = SHEETS[table.key];
-  const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties(sheetId,title)" });
+  const meta = await withRetry(() => api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties(sheetId,title)" }));
   const gid = meta.data.sheets?.find((s) => s.properties?.title === title)?.properties?.sheetId;
   if (gid == null) throw new Error(`シート「${title}」が見つかりません`);
 
-  await api.spreadsheets.batchUpdate({
+  await withRetry(() => api.spreadsheets.batchUpdate({
     spreadsheetId,
     requestBody: {
       requests: rowNumbers.map((n) => ({
         deleteDimension: { range: { sheetId: gid, dimension: "ROWS", startIndex: n - 1, endIndex: n } },
       })),
     },
-  });
+  }));
 
   const fresh = await readTable(table.key);
   table.rows = fresh.rows;

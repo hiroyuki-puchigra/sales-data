@@ -70,10 +70,17 @@ async function requestToken(params: Record<string, string>): Promise<TokenRespon
   return (await res.json()) as TokenResponse;
 }
 
+/**
+ * 取り出したアクセストークンを、期限までプロセスの中で覚えておく。
+ * freee API を呼ぶたびに「設定」シートを読むと、Sheets API の読み取りの上限（1分あたり）に当たるため。
+ */
+let memo: { token: string; expiresAt: number } | undefined;
+
 async function saveTokens(token: TokenResponse): Promise<void> {
   const table = await readTable("settings");
   const now = new Date().toISOString();
   const expiresAt = new Date(Date.now() + token.expires_in * 1000).toISOString();
+  memo = { token: token.access_token, expiresAt: Date.parse(expiresAt) };
   await upsertRows(table, [
     { key: KEYS.refreshToken, value: token.refresh_token, 更新日時: now },
     { key: KEYS.accessToken, value: token.access_token, 更新日時: now },
@@ -91,12 +98,14 @@ export async function exchangeCode(code: string, redirectUri: string): Promise<{
 
 /** 有効なアクセストークンを返す。切れていればリフレッシュして保存する */
 export async function getAccessToken(): Promise<string> {
+  if (memo && memo.expiresAt - EXPIRY_MARGIN_SEC * 1000 > Date.now()) return memo.token;
   const table = await readTable("settings");
   const get = (k: string) => String(table.rows.find((r) => r.key === k)?.value ?? "");
 
   const access = get(KEYS.accessToken);
   const expiresAt = Date.parse(get(KEYS.expiresAt));
   if (access && Number.isFinite(expiresAt) && expiresAt - EXPIRY_MARGIN_SEC * 1000 > Date.now()) {
+    memo = { token: access, expiresAt };
     return access;
   }
 

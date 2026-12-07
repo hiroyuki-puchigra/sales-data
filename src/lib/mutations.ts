@@ -2,8 +2,9 @@
  * 画面からの書き込み（経費の振り分け、取引先の名寄せ、クライアントマスタの編集）。
  * Next.js に依存しない関数にしておき、Server Action（src/app/actions.ts）から呼ぶ。
  * どれも書き込む前にシートを読み直し、その時点の行に変更を当てる。
+ * 読み取りは readTables でまとめて1回にする（Sheets API の読み取りには1分あたりの上限がある）。
  */
-import { deleteRowsById, ensureSheets, readTable, upsertRows, type Row } from "./sheets";
+import { deleteRowsById, ensureHeader, readTable, readTables, upsertRows, type Row } from "./sheets";
 import {
   allocationToCell, isCategory, parseVendorRule, VendorIndex, vendorKey, vendorRuleToRow,
   type Allocation, type Category, type VendorRule,
@@ -40,7 +41,7 @@ export async function assignExpenses(input: AssignInput): Promise<{ updated: num
   // 共通費・未分類はクライアントにひも付けない
   const allocation = input.category === "原価" ? normalizeAllocation(input.allocation) : [];
 
-  const [expense, rulesTable] = await Promise.all([readTable("expense"), readTable("vendorRules")]);
+  const { expense, vendorRules: rulesTable } = await readTables(["expense", "vendorRules"]);
   const rows: Row[] = [];
   for (const id of input.ids) {
     const n = expense.rowNumberById.get(id);
@@ -60,7 +61,7 @@ export async function assignExpenses(input: AssignInput): Promise<{ updated: num
   const index = new VendorIndex(rulesTable.rows.filter((r) => str(r.vendor)).map(parseVendorRule));
   const vendors = [...new Set(rows.map((r) => index.canonical(str(r.vendor))))].filter(Boolean);
   if (input.remember && input.category !== "未分類") {
-    await ensureSheets(); // 取引先ルールに足した列の見出しをそろえる
+    await ensureHeader("vendorRules"); // 取引先ルールに足した列の見出しをそろえる（書き込みだけ）
     const ruleRows = vendors.map((vendor) => {
       const existing = index.find(vendor);
       const rule: VendorRule = {
@@ -86,7 +87,7 @@ export async function mergeVendor(alias: string, target: string): Promise<void> 
   alias = alias.trim();
   target = target.trim();
   if (!alias || !target) throw new Error("取引先の表記が空です");
-  await ensureSheets();
+  await ensureHeader("vendorRules");
   const table = await readTable("vendorRules");
   const rules = table.rows.filter((r) => str(r.vendor)).map(parseVendorRule);
   const index = new VendorIndex(rules);
@@ -141,9 +142,7 @@ export async function updateClient(input: ClientInput): Promise<void> {
  */
 export async function mergeClient(from: string, to: string): Promise<{ sales: number; expenses: number }> {
   if (from === to) throw new Error("同じクライアントです");
-  const [clients, sales, expense, rules] = await Promise.all([
-    readTable("clients"), readTable("sales"), readTable("expense"), readTable("vendorRules"),
-  ]);
+  const { clients, sales, expense, vendorRules: rules } = await readTables(["clients", "sales", "expense", "vendorRules"]);
   const fromRow = clients.rows[(clients.rowNumberById.get(from) ?? 0) - 2];
   const toRow = clients.rows[(clients.rowNumberById.get(to) ?? 0) - 2];
   if (!fromRow || !toRow) throw new Error("クライアントが見つかりません");

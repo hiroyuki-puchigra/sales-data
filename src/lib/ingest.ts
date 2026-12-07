@@ -5,7 +5,7 @@ import {
   fetchFreeeInvoices, indexInvoices, ingestFreee, normalizeInvoiceNo, type FreeeInvoiceIndex,
 } from "./freee-ingest";
 import { DEFAULT_PASS_THROUGH_RULES, linesToCell, parseLines, parseRules, refreshPassThrough } from "./pass-through";
-import { appendRows, deleteRowsById, ensureSheets, readTable, upsertRows, type Row, type Table } from "./sheets";
+import { appendRows, deleteRowsById, ensureSheets, readTable, readTables, upsertRows, type Row, type Table } from "./sheets";
 
 export const TARGETS = {
   hojin_sales: { env: "DRIVE_HOJIN_SALES", entity: "法人", entityName: "プチグラ株式会社", docType: "sales" },
@@ -319,11 +319,7 @@ async function ingestTarget(
 
 export async function runIngest(opts: IngestOptions = {}): Promise<IngestSummary[]> {
   await ensureSheets();
-  const [sales, expense, clientTable] = await Promise.all([
-    readTable("sales"),
-    readTable("expense"),
-    readTable("clients"),
-  ]);
+  const { sales, expense, clients: clientTable } = await readTables(["sales", "expense", "clients"]);
   const clients = new ClientResolver(clientTable);
   const rules = await passThroughRules();
 

@@ -3,7 +3,8 @@
  * 読み込みは数秒かかるので、数分だけキャッシュする。
  */
 import { cacheLife, cacheTag } from "next/cache";
-import { readTable, type Row } from "./sheets";
+import type { Row } from "./sheets";
+import { CORE_SHEETS, loadSheets } from "./snapshot";
 import { parseAllocation } from "./vendors";
 
 export type Entity = "個人" | "法人";
@@ -102,11 +103,10 @@ export async function loadDataset(): Promise<Dataset> {
   cacheLife("minutes");
   cacheTag("sheets");
 
-  const [sales, expense, clients] = await Promise.all([
-    readTable("sales"),
-    readTable("expense"),
-    readTable("clients"),
-  ]);
+  const snap = await loadSheets(CORE_SHEETS);
+  const sales = { rows: snap.sales };
+  const expense = { rows: snap.expense };
+  const clients = { rows: snap.clients };
 
   return {
     sales: sales.rows
