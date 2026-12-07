@@ -22,13 +22,15 @@ export async function loadView(searchParams: Promise<SearchParams>): Promise<Vie
   const tax: TaxBasis = first(params.tax) === "in" ? "in" : "ex";
   const ds = withTaxBasis(raw, tax);
   const today = ds.thisMonth;
+  const entity = parseEntity(first(params.entity));
   return {
     ds,
     tax,
     taxLabel: tax === "in" ? "税込" : "税抜",
-    entity: parseEntity(first(params.entity)),
-    period: resolvePeriod(ds, first(params.period), today),
-    periods: periodOptions(ds, today),
+    entity,
+    // 年度の区切りは事業ごとに違う（法人は6月決算）
+    period: resolvePeriod(ds, first(params.period), today, entity),
+    periods: periodOptions(ds, today, entity),
     params,
   };
 }

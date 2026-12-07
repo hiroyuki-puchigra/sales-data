@@ -50,35 +50,38 @@ const monthRange = (from: string, to: string) => {
 export const monthLabel = (month: string) => `${Number(month.slice(0, 4))}年${Number(month.slice(5))}月`;
 export const shortMonth = (month: string) => `${month.slice(2, 4)}/${Number(month.slice(5))}`;
 
-/** 年度の始まりの月（1〜12）。FISCAL_YEAR_START_MONTH、なければ1月 */
-export function fiscalStartMonth(): number {
-  const n = Number(process.env.FISCAL_YEAR_START_MONTH);
-  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : 1;
-}
+/**
+ * 決算月（1〜12）。個人は12月（暦年）、法人は6月決算（7月〜翌年6月）。
+ * 合算は決算月が違う2つを足すので、暦年で区切る。
+ */
+export const FISCAL_YEAR_END_MONTH: Record<EntityTab, number> = { kojin: 12, hojin: 6, all: 12 };
 
-/** 選べる期間の一覧。直近12ヶ月・データのある年度・全期間 */
-export function periodOptions(ds: Dataset, today: string): Period[] {
+/**
+ * 選べる期間の一覧。直近12ヶ月・データのある年度・全期間。
+ * 年度のキーは終わる年（fy2026 は、法人なら 2025年7月〜2026年6月）。
+ */
+export function periodOptions(ds: Dataset, today: string, tab: EntityTab = "all"): Period[] {
   const months = ds.sales.map((s) => s.month).filter((m) => m <= today).sort();
   const last = months.at(-1) ?? today;
   const first = months[0] ?? today;
-  const start = fiscalStartMonth();
+  const end = FISCAL_YEAR_END_MONTH[tab];
 
   const options: Period[] = [{ key: "12m", label: "直近12ヶ月", months: monthRange(addMonths(last, -11), last) }];
-  const fyOf = (m: string) => (Number(m.slice(5)) >= start ? Number(m.slice(0, 4)) : Number(m.slice(0, 4)) - 1);
+  const fyOf = (m: string) => (Number(m.slice(5)) > end ? Number(m.slice(0, 4)) + 1 : Number(m.slice(0, 4)));
   for (let fy = fyOf(last); fy >= fyOf(first); fy--) {
-    const from = `${fy}-${String(start).padStart(2, "0")}`;
+    const to = `${fy}-${String(end).padStart(2, "0")}`;
     options.push({
       key: `fy${fy}`,
-      label: start === 1 ? `${fy}年` : `${fy}年度（${start}月〜）`,
-      months: monthRange(from, addMonths(from, 11)),
+      label: end === 12 ? `${fy}年` : `${fy}年${end}月期`,
+      months: monthRange(addMonths(to, -11), to),
     });
   }
   options.push({ key: "all", label: "全期間", months: monthRange(first, last) });
   return options;
 }
 
-export function resolvePeriod(ds: Dataset, key: unknown, today: string): Period {
-  const options = periodOptions(ds, today);
+export function resolvePeriod(ds: Dataset, key: unknown, today: string, tab: EntityTab = "all"): Period {
+  const options = periodOptions(ds, today, tab);
   return options.find((o) => o.key === key) ?? options[0];
 }
 
