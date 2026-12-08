@@ -49,7 +49,7 @@ async function Admin({ searchParams }: { searchParams: Promise<SearchParams> }) 
             最終同期：<span className="tabular font-medium text-slate-900">{jst(data.lastSync)}</span>
           </p>
           <p className="text-xs text-slate-500">
-            freee と Drive から、新しいファイル・変わったファイルだけを読み取ります（毎日深夜にも自動で同期する予定です。Phase 5）。
+            freee と Drive から、新しいファイル・変わったファイルだけを読み取ります。毎日 深夜3時ごろにも自動で同期します。
           </p>
           <SyncButton />
         </div>
